@@ -8,10 +8,9 @@ const mmss = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.fl
 const dist = (a, b) => Math.hypot((b.lng - a.lng) * Math.cos((a.lat + b.lat) * Math.PI / 360), b.lat - a.lat) * M;
 const DIR = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-vest', 'vest', 'nord-vest'];
 const dir = (a, b) => DIR[(Math.round(Math.atan2((b.lng - a.lng) * Math.cos(a.lat * Math.PI / 180), b.lat - a.lat) / (Math.PI / 4)) + 8) % 8];
-const WX = { ceata: ['Ceață', 'penele nu se văd'], rafala: ['Rafală', 'nimeni nu poate strânge paie'], luna: ['Lună plină', 'punctele de la cuib se dublează'] };
 
 let me = get('s'), S = null, pos = null, posAt = 0, watch = null, off = 0, acts = [], lastId = 0, busy = false, timer = 0, fails = 0;
-let cfg = null, map = null, base = null, live = null, meMark = null, meRing = null, baseKey = '', liveKey = '', centred = false, onFix = null, sound = false, ac = null, lock = null, seen = {};
+let cfg = null, map = null, base = null, live = null, meMark = null, meRing = null, baseKey = '', liveKey = '', centred = false, onFix = null, touched = false, placedAcc = 0, sound = false, ac = null, lock = null, seen = {};
 
 /* ---------- mesaje, sunet, ecran aprins ---------- */
 let tt = 0; const toast = m => { $('toast').textContent = m; $('toast').hidden = false; clearTimeout(tt); tt = setTimeout(() => { $('toast').hidden = true }, 4500) };
@@ -32,13 +31,13 @@ function gps() {
     let done = false; const t = setTimeout(() => { if (!done) { done = true; no('Nu găsesc semnal GPS. Ieși la aer liber și încearcă din nou.') } }, 25000);
     const got = p => {
       pos = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }; posAt = Date.now();
-      if (!done) { done = true; clearTimeout(t); ok() } drawMe(); if (S) paint();
+      if (!done) { done = true; clearTimeout(t); ok() } drawMe(); refine(); if (S) paint();
     };
     onFix = got;
     watch = navigator.geolocation.watchPosition(got, e => {
       if (done) { if (e.code === 1) toast('Locația a fost oprită. Pornește-o din setările browserului.'); return }
       if (e.code === 1) { done = true; clearTimeout(t); no('Nu am voie să văd locația. Pe iPhone: Setări, Confidențialitate și securitate, Servicii de localizare, apoi browserul tău. Pe Android: apasă pictograma din stânga adresei, apoi Permisiuni. După aceea reîncarcă pagina.') }
-    }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
   });
 }
 function stopGps() { if (watch != null) navigator.geolocation.clearWatch(watch); watch = null; pos = null }
@@ -77,6 +76,7 @@ async function enter(route) {
   finally { $('bJoin').disabled = $('bNew').disabled = false }
 }
 function open() {
+  touched = false; placedAcc = 0;
   $('home').hidden = true; $('game').hidden = false; S = null; seen = {}; baseKey = liveKey = ''; centred = false;
   if (!map) {
     map = L.map('map', { zoomControl: false }).setView(pos || [45.9, 25], pos ? 16 : 6);
@@ -93,17 +93,19 @@ const pin = (cls, txt, s = 34) => L.divIcon({ className: 'pin ' + cls, html: esc
 function drawMe() {
   if (!map || !pos) return;
   if (!meMark) { meRing = L.circle(pos, { radius: pos.acc, color: '#1769d1', weight: 1, fillOpacity: .1, interactive: false }).addTo(map); meMark = L.marker(pos, { icon: pin('me', '', 20), interactive: false, zIndexOffset: 1000 }).addTo(map) }
-  else { meMark.setLatLng(pos); meRing.setLatLng(pos).setRadius(Math.min(pos.acc, 200)) }
+  else { meMark.setLatLng(pos); meRing.setLatLng(pos).setRadius(Math.min(pos.acc, 5000)) }
 }
 function move(p, m, a) { return { lat: p.lat + m * Math.cos(a) / M, lng: p.lng + m * Math.sin(a) / (M * Math.cos(p.lat * Math.PI / 180)) } }
 function mix(center, n, R) { const a0 = Math.random() * 6.28; return Array.from({ length: n }, (_, i) => move(center, R * (.5 + Math.random() * .4), a0 + (i + Math.random() * .5) * 6.28 / n)) }
 function drawBase() {
-  const c = cfg; if (!c?.center) return; const edit = S.phase === 'lobby' && S.host, tgt = S.phase === 'play' && !S.me.warden ? S.me.target : -1;
-  const k = JSON.stringify([c, edit, tgt]); if (k === baseKey) return; baseKey = k; base.clearLayers();
-  const ring = L.circle(c.center, { radius: c.radius, color: '#6d1f16', weight: 4, fillColor: '#f6b93b', fillOpacity: .1, interactive: false }).addTo(base);
+  const c = cfg; if (!c?.center) return; const edit = S.phase === 'lobby' && S.host, tgt = S.phase === 'play' && c.mode === 'clai' && !S.me.warden ? S.me.target : -1;
+  const z = S.phase === 'play' ? S.zone : { r: c.radius, next: 0 };
+  const k = JSON.stringify([c, edit, tgt, z]); if (k === baseKey) return; baseKey = k; base.clearLayers();
+  const ring = L.circle(c.center, { radius: z.r, color: '#6d1f16', weight: 4, fillColor: '#f6b93b', fillOpacity: .1, interactive: false }).addTo(base);
+  if (z.next) L.circle(c.center, { radius: z.nextR, color: '#6d1f16', weight: 3, dashArray: '6 9', fill: false, interactive: false }).addTo(base);
   const nr = L.circle(c.nest, { radius: 25, color: '#6d1f16', weight: 2, fillOpacity: .2, interactive: false }).addTo(base);
-  const drag = (m, f) => m.on('dragend', () => { const l = m.getLatLng(); f({ lat: l.lat, lng: l.lng }); push() });
-  c.stacks.forEach((s, i) => drag(L.marker(s, { icon: pin('stack' + (i === tgt ? ' target' : ''), i + 1, i === tgt ? 42 : 34), draggable: edit, title: 'Claia ' + (i + 1), zIndexOffset: i === tgt ? 500 : 0 }).addTo(base), l => { c.stacks[i] = l }));
+  const drag = (m, f) => m.on('dragend', () => { const l = m.getLatLng(); touched = true; f({ lat: l.lat, lng: l.lng }); push() });
+  if (c.mode === 'clai') c.stacks.forEach((s, i) => drag(L.marker(s, { icon: pin('stack' + (i === tgt ? ' target' : ''), i + 1, i === tgt ? 42 : 34), draggable: edit, title: 'Claia ' + (i + 1), zIndexOffset: i === tgt ? 500 : 0 }).addTo(base), l => { c.stacks[i] = l }));
   drag(L.marker(c.nest, { icon: pin('nest', 'Cuib', 44), draggable: edit, title: 'Cuib' }).addTo(base).on('drag', e => nr.setLatLng(e.target.getLatLng())), l => { c.nest = l });
   if (edit) {
     // Mânerul câmpului stă pe margine, ca să nu acopere cuibul; trăgându-l muți tot câmpul.
@@ -111,20 +113,42 @@ function drawBase() {
     drag(L.marker(h0, { icon: pin('mid', '✥', 40), draggable: true, title: 'Mută tot câmpul' }).addTo(base).on('drag', e => { const l = e.target.getLatLng(); ring.setLatLng([c.center.lat + l.lat - h0.lat, c.center.lng + l.lng - h0.lng]) }),
       l => { const dy = l.lat - h0.lat, dx = l.lng - h0.lng, sh = p => ({ lat: p.lat + dy, lng: p.lng + dx }); c.center = sh(c.center); c.nest = sh(c.nest); c.stacks = c.stacks.map(sh) });
   }
-  if (!centred) { centred = true; map.fitBounds(L.latLng(c.center).toBounds(c.radius * 2.1)) }
+  if (!centred) { centred = true; map.invalidateSize(); map.fitBounds(L.latLng(c.center).toBounds(c.radius * 2.1)) }
 }
 function drawLive() {
-  const marks = S.phase === 'play' ? (S.me.warden ? S.feathers : S.seen) || [] : [], k = JSON.stringify(marks); if (k === liveKey) return; liveKey = k; live.clearLayers();
+  const marks = S.phase === 'play' ? S.feathers || [] : [], k = JSON.stringify(marks); if (k === liveKey) return; liveKey = k; live.clearLayers();
   for (const f of marks) {
-    L.circle(f, { radius: f.r || 12, color: S.me.warden ? '#221417' : '#17615f', weight: 3, dashArray: f.old ? '6 8' : null, fillOpacity: .22, interactive: false }).addTo(live);
-    L.marker(f, { icon: L.divIcon({ className: 'tag', html: '<span>' + esc(S.me.warden ? f.name + (f.old ? ' (urmă veche)' : '') : 'Paznic: ' + f.name) + '</span>', iconSize: [0, 0] }), interactive: false, zIndexOffset: 800 }).addTo(live);
+    L.circle(f, { radius: f.r, color: '#221417', weight: 3, dashArray: f.old ? '6 8' : null, fillOpacity: .22, interactive: false }).addTo(live);
+    L.marker(f, { icon: L.divIcon({ className: 'tag', html: '<span>' + esc(f.name + (f.old ? ' (urmă veche)' : '')) + '</span>', iconSize: [0, 0] }), interactive: false, zIndexOffset: 800 }).addTo(live);
   }
 }
 
 /* ---------- pregătirea câmpului ---------- */
 function push() { const c = cfg; for (const s of c.stacks) if (dist(s, c.center) > c.radius) Object.assign(s, pull(s)); if (dist(c.nest, c.center) > c.radius) c.nest = pull(c.nest); act('setup', { cfg: c }); drawBase(); paint() }
 const pull = p => { const f = cfg.radius * .97 / dist(cfg.center, p); return { lat: cfg.center.lat + (p.lat - cfg.center.lat) * f, lng: cfg.center.lng + (p.lng - cfg.center.lng) * f } };
-function place() { if (!pos) return toast('Aștept semnalul GPS.'); cfg.center = { lat: pos.lat, lng: pos.lng }; cfg.nest = { ...cfg.center }; cfg.stacks = mix(cfg.center, +$('cN').value, cfg.radius); centred = false; push() }
+function place() { if (!pos) return toast('Aștept semnalul GPS.'); placedAcc = pos.acc; cfg.center = { lat: pos.lat, lng: pos.lng }; cfg.nest = { ...cfg.center }; cfg.stacks = mix(cfg.center, +$('cN').value, cfg.radius); centred = false; push() }
+// Prima poziție e adesea aproximativă. Cât timp gazda n-a mutat nimic, câmpul urmează pozițiile mai bune.
+function refine() { if (S?.host && S.phase === 'lobby' && cfg?.center && !touched && placedAcc && pos.acc <= placedAcc && dist(pos, cfg.center) > 30) place() }
+function placeHere() {
+  const l = map.getCenter(), to = { lat: l.lat, lng: l.lng }; touched = true;
+  if (cfg.center) { const dy = to.lat - cfg.center.lat, dx = to.lng - cfg.center.lng, sh = p => ({ lat: p.lat + dy, lng: p.lng + dx }); cfg.nest = sh(cfg.nest); cfg.stacks = cfg.stacks.map(sh) }
+  else { cfg.nest = to; cfg.stacks = mix(to, +$('cN').value, cfg.radius) }
+  cfg.center = to; centred = false; push();
+}
+$('bHere').onclick = placeHere;
+$('cS').onchange = () => { cfg.shrink = $('cS').value === '1'; cfg.center ? push() : place(); paint() };
+for (const [id, k, lo, hi] of [['cB', 'by', 5, 500], ['cE', 'every', .5, 20]]) $(id).onchange = () => {
+  const v = parseFloat($(id).value.replace(',', '.')); if (Number.isFinite(v)) cfg[k] = Math.min(hi, Math.max(lo, k === 'by' ? Math.round(v) : v));
+  $(id).value = String(cfg[k]).replace('.', ','); cfg.center ? push() : place(); paint();
+};
+// Ce rază rămâne la finalul unei ture, ca gazda să vadă efectul înainte de start.
+function shrinkText(c) {
+  const steps = Math.ceil(c.turn / c.every) - 1, lo = Math.min(c.radius, 50), end = Math.max(lo, c.radius - steps * c.by), ev = String(c.every).replace('.', ',');
+  if (steps < 1) return 'Atenție: tura are ' + c.turn + ' minute, deci cercul nu apucă să scadă. Pune mai puține minute.';
+  return 'Scade cu ' + c.by + ' m la fiecare ' + ev + ' min: de la ' + c.radius + ' m la ' + end + ' m până la finalul turei' + (end === lo && c.radius > 50 ? ' (minimul e 50 m)' : '') + '.';
+}
+$('cK').onchange = () => { cfg.caught = $('cK').value; cfg.center ? push() : place() };
+$('cM').onchange = () => { cfg.mode = $('cM').value; cfg.center ? push() : place(); paint() };
 for (const [id, k] of [['cR', 'radius'], ['cT', 'turn'], ['cP', 'ping']]) $(id).onchange = () => { const old = cfg.radius; cfg[k] = +$(id).value; if (k === 'radius') { const f = cfg.radius / old, z = p => ({ lat: cfg.center.lat + (p.lat - cfg.center.lat) * f, lng: cfg.center.lng + (p.lng - cfg.center.lng) * f }); if (cfg.center) { cfg.stacks = cfg.stacks.map(z); cfg.nest = z(cfg.nest) } centred = false } cfg.center ? push() : place() };
 $('cN').onchange = $('bMix').onclick = place;
 $('bStart').onclick = () => act('start');
@@ -138,11 +162,13 @@ function update() {
   if (S.toast) { toast(S.toast); buzz() }
   if (S.phase !== seen.phase) { if (S.phase !== 'end') centred = false; if (S.phase === 'play' && watch == null) gps().catch(toast); awake() }
   if (S.phase === 'play') {
-    const tk = S.turn.i, ck = S.call?.q || '';
+    const tk = S.turn.i, zr = S.zone.r;
     if (seen.turn !== tk) { buzz(); toast(S.me.warden ? 'Ești paznicul acestei ture.' : 'Ești cioară. Paznic: ' + S.turn.wardens.join(' și ') + '.') }
-    else if (ck && ck !== seen.call) buzz();
-    else if (S.me.warden && S.pingSeq !== seen.ping) { buzz(); toast(S.fogged ? 'Ceața a acoperit penele.' : 'Au căzut pene pe hartă.') }
-    Object.assign(seen, { turn: tk, call: ck, ping: S.pingSeq });
+    else if (S.me.warden && !seen.warden) { buzz(); toast('Ești prins! Acum ești și tu paznic.') }
+    else if (S.rate > seen.rate) { buzz(); toast((S.crows === 1 ? 'A rămas o singură cioară' : 'Au rămas ' + S.crows + ' ciori') + ': ' + S.rate + ' puncte la 10 secunde!') }
+    else if (zr < seen.zone) { buzz(); toast('Cercul s-a micșorat: raza e acum ' + zr + ' m.') }
+    else if (S.me.warden && S.pingSeq !== seen.ping) { buzz(); toast('Au căzut pene pe hartă.') }
+    Object.assign(seen, { warden: S.me.warden, turn: tk, zone: zr, rate: S.rate, ping: S.pingSeq });
   } else seen.turn = null;
   seen.phase = S.phase; lists(); drawBase(); drawLive(); paint();
 }
@@ -154,8 +180,9 @@ function lists() {
   if (S.phase !== 'end') return;
   const r = [...S.players].sort((a, b) => b.score - a.score), top = r.filter(p => p.score === r[0]?.score);
   $('win').textContent = top.length > 1 ? 'Egalitate: ' + top.map(p => p.name).join(', ') : 'Cel mai mare hoț: ' + (r[0]?.name || '');
-  $('score').replaceChildren(...r.map(p => { const s = document.createElement('span'), m = document.createElement('small'), b = document.createElement('b'); s.textContent = p.name; m.textContent = 'Paie: ' + p.stashed + ', prinderi: ' + p.catches + ', prinsă: ' + p.caught; s.append(m); b.textContent = p.score; return row([s, b]) }));
+  $('score').replaceChildren(...r.map(p => { const s = document.createElement('span'), m = document.createElement('small'), b = document.createElement('b'); s.textContent = p.name; m.textContent = (S.cfg.mode === 'fuga' ? 'Liber: ' + mmss(p.kept) : 'Paie: ' + p.stashed) + ', prinderi: ' + p.catches + ', prinsă: ' + p.caught; s.append(m); b.textContent = p.score; return row([s, b]) }));
 }
+const ptsText = r => r + (r === 1 ? ' punct' : ' puncte') + ' la 10 s';
 let mode = '';
 function paint() {
   if (!S) return; const now = Date.now() + off, ph = S.phase, strip = $('strip'); let msg = '', on = false;
@@ -165,30 +192,37 @@ function paint() {
   if (ph === 'lobby') {
     $('tL').textContent = 'Pregătire'; $('tT').textContent = S.players.length + (S.players.length === 1 ? ' jucător' : ' jucători');
     const c = cfg || S.cfg, n = S.players.length, t = Math.ceil(n / (n >= 8 ? 2 : 1));
-    for (const [id, v] of [['cR', c.radius], ['cT', c.turn], ['cP', c.ping]]) if (document.activeElement !== $(id)) $(id).value = v;
-    $('len').textContent = n < 2 ? 'Mai trebuie cel puțin un jucător.' : 'Jocul ține ' + Math.ceil(t * (c.turn + .75)) + ' minute: ' + t + ' ture.';
+    $('nL').hidden = c.mode !== 'clai'; $('kL').hidden = $('sL').hidden = c.mode === 'clai'; $('sBox').hidden = c.mode === 'clai' || !c.shrink; $('sT').textContent = shrinkText(c); $('tipS').hidden = c.mode !== 'clai'; $('tipF').hidden = c.mode === 'clai';
+    for (const [id, v] of [['cM', c.mode], ['cK', c.caught], ['cS', c.shrink ? '1' : '0'], ['cB', c.by], ['cE', String(c.every).replace('.', ',')], ['cR', c.radius], ['cT', c.turn], ['cP', c.ping]]) if (document.activeElement !== $(id)) $(id).value = v;
+    $('len').textContent = n < 2 ? 'Mai trebuie cel puțin un jucător.' : (c.mode === 'fuga' ? 'Mod: fără clăi. ' + (c.caught === 'paznic' ? 'Cine e prins devine paznic. ' : 'Cine e prins se întoarce la cuib. ') + (c.shrink ? shrinkText(c) + ' ' : 'Cercul rămâne constant. ') : 'Mod: cu clăi. ') + 'Jocul ține ' + (c.mode === 'fuga' && c.caught === 'paznic' ? 'cel mult ' : '') + Math.ceil(t * (c.turn + .75)) + ' minute: ' + t + ' ture.';
     $('bStart').disabled = n < 2 || !c.center;
+    if (pos && pos.acc > 50) { msg = 'Locația ta e aproximativă: ±' + (pos.acc >= 1000 ? (pos.acc / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(pos.acc) + ' m') + '. Pornește locația precisă și ieși afară.'; on = true }
   } else if (ph === 'end') { $('tL').textContent = 'S-a lăsat seara'; $('tT').textContent = 'Final' }
   else {
-    const m = S.me, T = S.turn, calm = now < T.active, d = p => pos ? Math.round(dist(pos, p)) + ' m spre ' + dir(pos, p) : 'aștept GPS';
+    const m = S.me, T = S.turn, calm = now < T.active, free = S.cfg.mode === 'fuga', d = p => pos ? Math.round(dist(pos, p)) + ' m spre ' + dir(pos, p) : 'aștept GPS';
     $('tL').textContent = 'Tura ' + (T.i + 1) + ' din ' + T.n; $('tT').textContent = mmss(T.end - now);
     if (calm) { msg = 'Împrăștiați-vă. Paznicul pornește în ' + mmss(T.active - now); on = true }
-    else if (S.call && S.call.end > now) { msg = WX[S.call.q][0] + ', ' + Math.ceil((S.call.end - now) / 1000) + ' s: ' + WX[S.call.q][1]; on = true }
     else msg = m.warden ? 'Pene noi în ' + mmss(S.nextPing - now) : 'Paznic: ' + T.wardens.join(' și ') + '. Pene în ' + mmss(S.nextPing - now);
-    if (m.outside) { msg = 'Ești în afara câmpului. Întoarce-te!'; on = true }
+    if (!calm && S.zone.next) { msg += '. Cercul scade la ' + S.zone.nextR + ' m în ' + mmss(S.zone.next - now); if (S.zone.next - now < 15000) on = true }
+    if (m.outside) { msg = free ? 'Ești în afara cercului: nu primești puncte, iar urma ta e exactă!' : 'Ești în afara câmpului. Întoarce-te!'; on = true }
     $('whoUse').setAttribute('href', m.warden ? '#warden' : '#crow');
-    $('bAct').hidden = $('bCaught').hidden = m.warden;
+    $('bAct').hidden = m.warden || free; $('bCaught').hidden = m.warden;
     if (m.warden) {
-      $('role').textContent = 'Ești paznicul';
-      $('goal').textContent = calm ? 'Stai la cuib până pornește tura.' : (S.pingAt ? (S.fogged ? 'Ceața a acoperit ultimele pene. ' : 'Pene căzute acum ' + mmss(now - S.pingAt) + '. ') : '') + 'Atinge o cioară, iar ea confirmă pe telefon. Prinderi: ' + m.catches;
+      $('role').textContent = T.wardens.length > 1 ? 'Ești paznic' : 'Ești paznicul';
+      $('goal').textContent = calm ? 'Stai la cuib până pornește tura.' : (S.pingAt ? 'Pene căzute acum ' + mmss(now - S.pingAt) + '. ' : '') + 'Atinge o cioară, iar ea confirmă pe telefon. ' + (S.cfg.mode === 'fuga' && S.cfg.caught === 'paznic' ? 'Ciori libere: ' + S.crowsOut + ', fiecare ia ' + ptsText(S.rate) + '.' : 'Prinderi: ' + m.catches + '.');
+    } else if (free) {
+      mode = '';
+      $('role').textContent = m.home ? 'Prinsă! Înapoi la cuib' : calm ? 'Fugi și ascunde-te' : m.safe ? 'Ești la cuib' : 'Ești liberă';
+      $('goal').textContent = m.home ? d(S.cfg.nest) : calm ? 'Punctele încep când pornește paznicul.' : m.safe ? 'Aici nu te prinde nimeni, dar nici nu primești puncte.' : !m.gps ? 'Aștept semnalul GPS.' :
+        (S.cfg.caught === 'paznic' ? 'Ciori libere: ' + S.crows + ', iei ' + ptsText(S.rate) + '. ' : '') + 'Liberă de ' + mmss(m.kept) + (m.earning ? '. ' : ', dar acum nu primești puncte. ') + (m.outside ? 'Intră în cerc!' : ['Urma ta e vagă.', 'Urma ta începe să se vadă.', 'Urma ta e clară. Mută-te!', 'Urma ta e exactă. Mută-te!'][m.level]);
+      $('bCaught').disabled = m.home || calm || m.safe;
     } else {
       const c = S.cfg, full = m.carry >= 3, s = c.stacks[m.target], r = Math.min(pos?.acc || 0, 20), atS = pos && dist(pos, s) <= 20 + r, atN = pos && dist(pos, c.nest) <= 25 + r;
       $('role').textContent = m.home ? 'Prinsă! Înapoi la cuib' : full ? 'Cioc plin: la cuib' : 'Claia ' + (m.target + 1);
       $('goal').textContent = (m.home || full ? d(c.nest) : d(s)) + (m.home ? '' : '. Duci ' + m.carry + ' din 3 paie' + (m.carry && !full ? ', cuibul e la ' + d(c.nest) : '') + '.');
       mode = m.home ? '' : !full && atS && !(atN && m.carry) ? 'gather' : atN && m.carry ? 'stash' : '';
-      const gust = S.call?.q === 'rafala' && S.call.end > now;
-      $('actT').textContent = m.home ? 'Te eliberezi la cuib' : mode === 'gather' ? (gust ? 'Așteaptă să treacă rafala' : 'Ține apăsat ca să strângi') : mode === 'stash' ? 'Ține apăsat ca să depozitezi' : full ? 'Mergi la cuib' : 'Mergi la claia ' + (m.target + 1);
-      $('bAct').disabled = !mode || (mode === 'gather' && gust); $('bCaught').disabled = m.home || calm;
+      $('actT').textContent = m.home ? 'Te eliberezi la cuib' : mode === 'gather' ? 'Ține apăsat ca să strângi' : mode === 'stash' ? 'Ține apăsat ca să depozitezi' : full ? 'Mergi la cuib' : 'Mergi la claia ' + (m.target + 1);
+      $('bAct').disabled = !mode; $('bCaught').disabled = m.home || calm;
     }
     if (pos && Date.now() - posAt > 20000) { msg = 'GPS-ul nu s-a mai actualizat de ' + Math.round((Date.now() - posAt) / 1000) + ' s.'; on = true }
   }
