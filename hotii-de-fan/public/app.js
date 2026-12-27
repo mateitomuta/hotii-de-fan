@@ -103,10 +103,11 @@ function drawBase() {
   const k = JSON.stringify([c, edit, tgt, z]); if (k === baseKey) return; baseKey = k; base.clearLayers();
   const ring = L.circle(c.center, { radius: z.r, color: '#6d1f16', weight: 4, fillColor: '#f6b93b', fillOpacity: .1, interactive: false }).addTo(base);
   if (z.next) L.circle(c.center, { radius: z.nextR, color: '#6d1f16', weight: 3, dashArray: '6 9', fill: false, interactive: false }).addTo(base);
-  const nr = L.circle(c.nest, { radius: 25, color: '#6d1f16', weight: 2, fillOpacity: .2, interactive: false }).addTo(base);
+  const only = c.mode === 'fuga' && c.caught === 'paznic', nn = only ? 'Start' : 'Cuib';
+  const nr = L.circle(c.nest, { radius: only ? 0 : 25, color: '#6d1f16', weight: 2, fillOpacity: .2, interactive: false }).addTo(base);
   const drag = (m, f) => m.on('dragend', () => { const l = m.getLatLng(); touched = true; f({ lat: l.lat, lng: l.lng }); push() });
   if (c.mode === 'clai') c.stacks.forEach((s, i) => drag(L.marker(s, { icon: pin('stack' + (i === tgt ? ' target' : ''), i + 1, i === tgt ? 42 : 34), draggable: edit, title: 'Claia ' + (i + 1), zIndexOffset: i === tgt ? 500 : 0 }).addTo(base), l => { c.stacks[i] = l }));
-  drag(L.marker(c.nest, { icon: pin('nest', 'Cuib', 44), draggable: edit, title: 'Cuib' }).addTo(base).on('drag', e => nr.setLatLng(e.target.getLatLng())), l => { c.nest = l });
+  drag(L.marker(c.nest, { icon: pin('nest', nn, 44), draggable: edit, title: nn }).addTo(base).on('drag', e => nr.setLatLng(e.target.getLatLng())), l => { c.nest = l });
   if (edit) {
     // Mânerul câmpului stă pe margine, ca să nu acopere cuibul; trăgându-l muți tot câmpul.
     const h0 = move(c.center, c.radius, 0);
@@ -136,6 +137,7 @@ function placeHere() {
   cfg.center = to; centred = false; push();
 }
 $('bHere').onclick = placeHere;
+$('cA').onchange = () => { cfg.strict = $('cA').value === '1'; cfg.center ? push() : place() };
 $('cS').onchange = () => { cfg.shrink = $('cS').value === '1'; cfg.center ? push() : place(); paint() };
 for (const [id, k, lo, hi] of [['cB', 'by', 5, 500], ['cE', 'every', .5, 20]]) $(id).onchange = () => {
   const v = parseFloat($(id).value.replace(',', '.')); if (Number.isFinite(v)) cfg[k] = Math.min(hi, Math.max(lo, k === 'by' ? Math.round(v) : v));
@@ -180,7 +182,7 @@ function lists() {
   if (S.phase !== 'end') return;
   const r = [...S.players].sort((a, b) => b.score - a.score), top = r.filter(p => p.score === r[0]?.score);
   $('win').textContent = top.length > 1 ? 'Egalitate: ' + top.map(p => p.name).join(', ') : 'Cel mai mare hoț: ' + (r[0]?.name || '');
-  $('score').replaceChildren(...r.map(p => { const s = document.createElement('span'), m = document.createElement('small'), b = document.createElement('b'); s.textContent = p.name; m.textContent = (S.cfg.mode === 'fuga' ? 'Liber: ' + mmss(p.kept) : 'Paie: ' + p.stashed) + ', prinderi: ' + p.catches + ', prinsă: ' + p.caught; s.append(m); b.textContent = p.score; return row([s, b]) }));
+  $('score').replaceChildren(...r.map(p => { const s = document.createElement('span'), m = document.createElement('small'), b = document.createElement('b'); s.textContent = p.name; m.textContent = (S.cfg.mode === 'fuga' ? 'Liber: ' + mmss(p.kept) : 'Paie: ' + p.stashed) + ', prinderi: ' + p.catches + ', prinsă: ' + p.caught + (p.voided ? ', puncte anulate: ' + p.voided + (p.voided === 1 ? ' dată' : ' ori') : ''); s.append(m); b.textContent = p.score; return row([s, b]) }));
 }
 const ptsText = r => r + (r === 1 ? ' punct' : ' puncte') + ' la 10 s';
 let mode = '';
@@ -193,7 +195,7 @@ function paint() {
     $('tL').textContent = 'Pregătire'; $('tT').textContent = S.players.length + (S.players.length === 1 ? ' jucător' : ' jucători');
     const c = cfg || S.cfg, n = S.players.length, t = Math.ceil(n / (n >= 8 ? 2 : 1));
     $('nL').hidden = c.mode !== 'clai'; $('kL').hidden = $('sL').hidden = c.mode === 'clai'; $('sBox').hidden = c.mode === 'clai' || !c.shrink; $('sT').textContent = shrinkText(c); $('tipS').hidden = c.mode !== 'clai'; $('tipF').hidden = c.mode === 'clai';
-    for (const [id, v] of [['cM', c.mode], ['cK', c.caught], ['cS', c.shrink ? '1' : '0'], ['cB', c.by], ['cE', String(c.every).replace('.', ',')], ['cR', c.radius], ['cT', c.turn], ['cP', c.ping]]) if (document.activeElement !== $(id)) $(id).value = v;
+    for (const [id, v] of [['cM', c.mode], ['cK', c.caught], ['cS', c.shrink ? '1' : '0'], ['cA', c.strict ? '1' : '0'], ['cB', c.by], ['cE', String(c.every).replace('.', ',')], ['cR', c.radius], ['cT', c.turn], ['cP', c.ping]]) if (document.activeElement !== $(id)) $(id).value = v;
     $('len').textContent = n < 2 ? 'Mai trebuie cel puțin un jucător.' : (c.mode === 'fuga' ? 'Mod: fără clăi. ' + (c.caught === 'paznic' ? 'Cine e prins devine paznic. ' : 'Cine e prins se întoarce la cuib. ') + (c.shrink ? shrinkText(c) + ' ' : 'Cercul rămâne constant. ') : 'Mod: cu clăi. ') + 'Jocul ține ' + (c.mode === 'fuga' && c.caught === 'paznic' ? 'cel mult ' : '') + Math.ceil(t * (c.turn + .75)) + ' minute: ' + t + ' ture.';
     $('bStart').disabled = n < 2 || !c.center;
     if (pos && pos.acc > 50) { msg = 'Locația ta e aproximativă: ±' + (pos.acc >= 1000 ? (pos.acc / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(pos.acc) + ' m') + '. Pornește locația precisă și ieși afară.'; on = true }
@@ -209,7 +211,7 @@ function paint() {
     $('bAct').hidden = m.warden || free; $('bCaught').hidden = m.warden;
     if (m.warden) {
       $('role').textContent = T.wardens.length > 1 ? 'Ești paznic' : 'Ești paznicul';
-      $('goal').textContent = calm ? 'Stai la cuib până pornește tura.' : (S.pingAt ? 'Pene căzute acum ' + mmss(now - S.pingAt) + '. ' : '') + 'Atinge o cioară, iar ea confirmă pe telefon. ' + (S.cfg.mode === 'fuga' && S.cfg.caught === 'paznic' ? 'Ciori libere: ' + S.crowsOut + ', fiecare ia ' + ptsText(S.rate) + '.' : 'Prinderi: ' + m.catches + '.');
+      $('goal').textContent = calm ? 'Stai la ' + (free && S.cfg.caught === 'paznic' ? 'start' : 'cuib') + ' până pornește tura.' : (S.pingAt ? 'Pene căzute acum ' + mmss(now - S.pingAt) + '. ' : '') + 'Atinge o cioară, iar ea confirmă pe telefon. ' + (S.cfg.mode === 'fuga' && S.cfg.caught === 'paznic' ? 'Ciori libere: ' + S.crowsOut + ', fiecare ia ' + ptsText(S.rate) + '.' : 'Prinderi: ' + m.catches + '.');
     } else if (free) {
       mode = '';
       $('role').textContent = m.home ? 'Prinsă! Înapoi la cuib' : calm ? 'Fugi și ascunde-te' : m.safe ? 'Ești la cuib' : 'Ești liberă';
@@ -224,7 +226,7 @@ function paint() {
       $('actT').textContent = m.home ? 'Te eliberezi la cuib' : mode === 'gather' ? 'Ține apăsat ca să strângi' : mode === 'stash' ? 'Ține apăsat ca să depozitezi' : full ? 'Mergi la cuib' : 'Mergi la claia ' + (m.target + 1);
       $('bAct').disabled = !mode; $('bCaught').disabled = m.home || calm;
     }
-    if (pos && Date.now() - posAt > 20000) { msg = 'GPS-ul nu s-a mai actualizat de ' + Math.round((Date.now() - posAt) / 1000) + ' s.'; on = true }
+    if (pos && Date.now() - posAt > 20000) { msg = 'GPS-ul nu s-a mai actualizat de ' + Math.round((Date.now() - posAt) / 1000) + ' s.' + (S.cfg.strict && !m.warden ? ' Repară repede, altfel pierzi punctele!' : ''); on = true }
   }
   if (fails > 1) { msg = 'Fără legătură cu serverul. Reîncerc…'; on = true }
   strip.textContent = msg; strip.className = on ? 'on' : '';

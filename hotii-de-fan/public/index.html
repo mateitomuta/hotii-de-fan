@@ -23,9 +23,9 @@
 <p class="small">Telefonul îți va cere locația. O trimitem serverului vostru doar cât ține jocul și se șterge la final. În timpul jocului o văd ceilalți doar așa cum spun regulile de mai jos. Fundalul hărții vine de la OpenStreetMap, care vede ce zonă de hartă deschizi.</p>
 <h2>Fără clăi</h2>
 <ol>
-<li>Ciorile se ascund și fug. Primești 1 punct pentru fiecare 10 secunde cât ești liberă în câmp. La cuib ești în siguranță, dar nu primești puncte.</li>
+<li>Ciorile se ascund și fug. Primești 1 punct pentru fiecare 10 secunde cât ești liberă în câmp. Paznicul pleacă din punctul de start după 45 de secunde. Nu există loc sigur.</li>
 <li>Paznicul vede din când în când pe hartă urmele ciorilor. Dacă stai pe loc mai mult de un minut, urma ta devine tot mai precisă.</li>
-<li>Dacă paznicul te atinge, confirmi pe telefon și devii și tu paznic până la finalul turei. Primul paznic ia 5 puncte pe prindere, cei deveniți pe parcurs iau 2, iar pentru ultima cioară premiul se dublează. Cu cât rămân mai puține ciori, cu atât iau mai mult la 10 secunde: 2 puncte când sunt trei, 3 când sunt două și 5 pentru ultima. Când sunt prinși toți, tura se termină mai devreme. Gazda poate alege în schimb ca prinșii să se întoarcă la cuib.</li>
+<li>Dacă paznicul te atinge, confirmi pe telefon și devii și tu paznic până la finalul turei. Primul paznic ia 5 puncte pe prindere, cei deveniți pe parcurs iau 2, iar pentru ultima cioară premiul se dublează. Cu cât rămân mai puține ciori, cu atât iau mai mult la 10 secunde: 2 puncte când sunt trei, 3 când sunt două și 5 pentru ultima. Când sunt prinși toți, tura se termină mai devreme. Gazda poate alege în schimb ca prinșii să se întoarcă la cuib, unde ești în siguranță, dar nu primești puncte.</li>
 <li>Paznicul se schimbă la fiecare tură. Gazda poate alege ca cercul să se micșoreze în timpul turei. Linia întreruptă arată cercul următor. În afara cercului nu primești puncte, iar urma ta e exactă.</li>
 </ol>
 <h2>Cu clăi</h2>
@@ -36,6 +36,7 @@
 <li>Dacă paznicul te atinge, confirmi pe telefonul tău, pierzi paiele și te întorci la cuib. Paznicul ia 3 puncte.</li>
 <li>Paznicul se schimbă la fiecare tură, până îi vine rândul fiecăruia.</li>
 </ol>
+<p><b>Fără trișat.</b> Ține jocul deschis și ecranul aprins. O stingere sub 20 de secunde nu contează. Dacă telefonul tău nu trimite poziția cam un minut, pierzi toate punctele. Lipsurile mai lungi de 20 de secunde se adună în aceeași tură. Gazda poate opri regula.</p>
 <p><b>Atenție.</b> Stați departe de drumuri, apă și curți private. Ridică ochii din telefon când alergi. Dacă cineva strigă stop, se oprește tot.</p>
 </div></section>
 
@@ -49,7 +50,7 @@
     <div id="hostUI">
       <label>Mod de joc<select id="cM"><option value="fuga">Fără clăi: fugi și ascunde-te</option><option value="clai">Cu clăi: strânge paie</option></select></label>
       <label id="kL">Cine e prins<select id="cK"><option value="paznic">Devine și el paznic</option><option value="cuib">Se întoarce la cuib</option></select></label>
-      <p id="tipF">Trage cuibul într-un loc sigur. Mânerul ✥ mută tot câmpul. Alege o zonă fără drumuri și apă.</p>
+      <p id="tipF">Trage punctul de start sau cuibul într-un loc ferit de pericole. Mânerul ✥ mută tot câmpul. Alege o zonă fără drumuri și apă.</p>
       <p id="tipS">Trage pe hartă clăile și cuibul. Mânerul ✥ mută tot câmpul. Pune-le doar în locuri unde se poate ajunge în siguranță.</p>
       <div class="two"><label>Raza câmpului<select id="cR"><option value="100">100 m</option><option value="150">150 m</option><option value="200">200 m</option><option value="300">300 m</option><option value="500">500 m</option><option value="800">800 m</option></select></label>
       <label id="nL">Clăi<select id="cN"><option>4</option><option selected>6</option><option>8</option></select></label>
@@ -57,6 +58,7 @@
       <label>Pene la fiecare<select id="cP"><option value="30">30 secunde</option><option value="60">1 minut</option><option value="120">2 minute</option><option value="180">3 minute</option></select></label></div>
       <label id="sL">Cercul<select id="cS"><option value="0">Rămâne constant</option><option value="1">Se micșorează treptat</option></select></label>
       <div id="sBox" class="card"><div class="two"><label>Cu câți metri<input id="cB" inputmode="numeric" maxlength="3"></label><label>La câte minute<input id="cE" inputmode="decimal" maxlength="4"></label></div><p id="sT"></p></div>
+      <label>Dacă un telefon nu mai trimite poziția<select id="cA"><option value="1">Pierde toate punctele</option><option value="0">Doar nu primește puncte</option></select></label>
       <button id="bMix" class="alt mini">Pune câmpul la locația mea</button>
       <button id="bHere" class="alt mini">Pune câmpul în mijlocul hărții</button>
     </div>
