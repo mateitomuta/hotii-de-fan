@@ -6,8 +6,8 @@ const PORT = process.env.PORT || 3000;
 const K = Number(process.env.HT_SCALE) || 1;          // doar pentru teste: împarte toate duratele
 const sec = s => s * 1000 / K;
 const AB = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const STASH = [0, 1, 3, 6], CATCH = 3, MAXP = 12, NEST_R = 25, STACK_R = 20, SCATTER = 45;
-const WX = { ceata: 40, rafala: 25, luna: 45 };
+const STASH = [0, 1, 3, 6], CATCH = 3, CATCH_F = 5, POINT_EVERY = 10, MAXP = 12, NEST_R = 25, STACK_R = 20, SCATTER = 45;
+const MIN_R = 50; // cercul nu coboară sub atâția metri
 const games = new Map();
 let badCodes = 0; setInterval(() => { badCodes = 0 }, 60000).unref();
 
@@ -26,20 +26,25 @@ function addPlayer(g, name) {
   const p = { id: ++g.nextId, token: crypto.randomBytes(18).toString('base64url'), name: nm, lastAct: 0, seen: Date.now(), left: false };
   reset(p); g.players.push(p); return p;
 }
-function reset(p) { Object.assign(p, { score: 0, carry: 0, stashed: 0, catches: 0, caught: 0, home: false, target: 0, pos: null, outside: 0, guard: 0, lastGather: 0, toast: '' }) }
+function reset(p) { Object.assign(p, { score: 0, carry: 0, stashed: 0, catches: 0, caught: 0, home: false, kept: 0, ms: 0, still: null, target: 0, pos: null, outside: 0, guard: 0, lastGather: 0, toast: '' }) }
 const active = g => g.players.filter(p => !p.left);
 
 function newGame(name) {
   let code; do code = Array.from({ length: 5 }, () => AB[rnd(32)]).join(''); while (games.has(code));
-  const g = { code, phase: 'lobby', players: [], nextId: 0, created: Date.now(), touched: Date.now(), cfg: { turn: 5, ping: 60, radius: 200, center: null, nest: null, stacks: [] } };
+  const g = { code, phase: 'lobby', players: [], nextId: 0, created: Date.now(), touched: Date.now(), cfg: { mode: 'fuga', caught: 'paznic', turn: 5, ping: 60, radius: 200, shrink: false, by: 30, every: 1, center: null, nest: null, stacks: [] } };
   games.set(code, g); const p = addPlayer(g, name); g.host = p.id; return { g, p };
 }
 
 function setup(g, c) {
   if (!c) return;
   const o = g.cfg, pick = (v, list, d) => list.includes(v) ? v : d;
-  o.turn = pick(c.turn, [3, 5, 8], o.turn); o.ping = pick(c.ping, [30, 60, 120, 180], o.ping);
+  o.mode = pick(c.mode, ['fuga', 'clai'], o.mode);
+  o.caught = pick(c.caught, ['paznic', 'cuib'], o.caught);
+  o.turn = pick(c.turn, [3, 5, 8, 10, 15, 20], o.turn); o.ping = pick(c.ping, [30, 60, 120, 180], o.ping);
   o.radius = pick(c.radius, [100, 150, 200, 300, 500, 800], o.radius);
+  const num = (v, lo, hi, d) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  if (typeof c.shrink === 'boolean') o.shrink = c.shrink;
+  o.by = Math.round(num(c.by, 5, 500, o.by)); o.every = num(c.every, .5, 20, o.every);
   const ce = point(c.center); if (!ce) return;
   const clamp = p => { const d = dist(ce, p); if (d <= o.radius) return p; const f = o.radius * .97 / d; return { lat: ce.lat + (p.lat - ce.lat) * f, lng: ce.lng + (p.lng - ce.lng) * f } };
   o.center = ce; o.nest = clamp(point(c.nest) || ce);
@@ -49,38 +54,52 @@ function setup(g, c) {
 function start(g) {
   const ps = active(g), n = ps.length;
   if (n < 2) return 'Trebuie să fiți cel puțin 2 jucători.';
-  if (!g.cfg.center || g.cfg.stacks.length < 3) return 'Pune terenul și cel puțin 3 clăi pe hartă.';
+  if (!g.cfg.center) return 'Pune întâi terenul pe hartă.';
+  if (g.cfg.mode === 'clai' && g.cfg.stacks.length < 3) return 'Pune terenul și cel puțin 3 clăi pe hartă.';
   ps.forEach(reset);
   const k = n >= 8 ? 2 : 1, ord = shuffle(ps.map(p => p.id)), count = Math.ceil(n / k);
   let t = Date.now(); g.turns = [];
   for (let i = 0; i < count; i++) {
-    const act = t + sec(SCATTER), end = act + sec(g.cfg.turn * 60), calls = [];
-    let c = act + sec(35 + rnd(30)), last = '';
-    while (c < end - sec(30)) {
-      const ks = Object.keys(WX).filter(q => q !== last), q = ks[rnd(ks.length)]; last = q;
-      calls.push({ q, start: c, end: Math.min(end, c + sec(WX[q])) }); c += sec(WX[q] + 45 + rnd(45));
-    }
-    g.turns.push({ wardens: Array.from({ length: k }, (_, j) => ord[(i * k + j) % n]), start: t, active: act, end, calls }); t = end;
+    const act = t + sec(SCATTER), end = act + sec(g.cfg.turn * 60);
+    g.turns.push({ wardens: Array.from({ length: k }, (_, j) => ord[(i * k + j) % n]), start: t, active: act, end }); g.turns[i].first = [...g.turns[i].wardens]; t = end;
   }
-  ps.forEach(p => { p.target = rnd(g.cfg.stacks.length) });
-  g.phase = 'play'; g.ti = -1; g.feathers = []; g.seen = []; g.pingSeq = 0; g.lastTick = 0;
+  ps.forEach(p => { p.target = g.cfg.stacks.length ? rnd(g.cfg.stacks.length) : 0 });
+  g.phase = 'play'; g.ti = -1; g.feathers = []; g.pingSeq = 0; g.lastTick = 0;
   return '';
 }
-function finish(g) { g.phase = 'end'; g.feathers = []; g.seen = []; g.players.forEach(p => { p.pos = null }) }
-const callAt = (t, now) => t.calls.find(c => now >= c.start && now < c.end);
-
-function fixWardens(g, t) {
-  t.wardens = t.wardens.map(id => {
-    if (active(g).some(p => p.id === id)) return id;
-    const c = active(g).filter(p => !t.wardens.includes(p.id)).sort((a, b) => a.guard - b.guard)[0];
-    if (c) { c.carry = 0; c.home = false } return c ? c.id : null;
-  }).filter(Boolean);
+function finish(g) { g.phase = 'end'; g.feathers = []; g.players.forEach(p => { p.pos = null }) }
+// Cercul de acum. În modul fără clăi poate scădea în trepte; la fiecare tură revine la mărimea inițială.
+function zone(g, t, now) {
+  const o = g.cfg, R = o.radius; if (!o.shrink || o.mode !== 'fuga') return { r: R, next: 0, nextR: R };
+  const step = sec(o.every * 60), n = Math.max(0, Math.floor((now - t.active) / step)), at = k => Math.max(Math.min(R, MIN_R), R - k * o.by);
+  const next = t.active + (n + 1) * step, more = at(n + 1) < at(n) && next < t.end;
+  return { r: at(n), next: more ? next : 0, nextR: more ? at(n + 1) : at(n) };
 }
+
+// Dacă pleacă toți paznicii, rolul trece la cioara care a păzit cel mai puțin.
+function fixWardens(g, t) {
+  t.wardens = t.wardens.filter(id => active(g).some(p => p.id === id));
+  if (t.wardens.length) return;
+  const c = active(g).sort((a, b) => a.guard - b.guard)[0];
+  if (c) { c.carry = 0; c.home = false; t.wardens = [c.id]; t.first = [c.id] }
+}
+const joins = g => g.cfg.mode === 'fuga' && g.cfg.caught === 'paznic';
+// Cu cât rămân mai puține ciori libere, cu atât valorează mai mult fiecare 10 secunde.
+const crowsLeft = (g, t) => active(g).filter(p => !t.wardens.includes(p.id)).length;
+function rate(g, t) { const n = crowsLeft(g, t); return !joins(g) || n >= t.crows ? 1 : [5, 5, 3, 2][n] || 1 }
+// Când nu mai e nicio cioară liberă, tura se încheie pe loc și restul programului se mută mai devreme.
+function endTurnEarly(g, t, now) {
+  const d = t.end - now; t.end = now;
+  for (const u of g.turns.slice(g.ti + 1)) { u.start -= d; u.active -= d; u.end -= d }
+  for (const p of active(g)) p.toast = 'Toate ciorile au fost prinse!';
+}
+// Modul fără clăi: 0 = tocmai te-ai mutat, 3 = stai de mult în același loc.
+const stillLevel = (p, now) => p.still ? Math.min(3, Math.floor((now - p.still.t) / sec(60))) : 0;
 function snapshot(g, now) {
   const t = g.turns[g.ti], R = g.cfg.radius;
   return active(g).filter(p => !t.wardens.includes(p.id) && !p.home && p.pos).map(p => {
     // Cu cât duci mai mult, cu atât urma e mai precisă. Poziția reală nu pleacă niciodată exact, decât la 3 paie.
-    const r = Math.max(8, Math.min(1, R / 250) * [90, 50, 25, 8][p.carry]);
+    const r = Math.max(8, Math.min(1, R / 250) * [90, 50, 25, 8][g.cfg.mode === 'fuga' ? (p.outside ? 3 : stillLevel(p, now)) : p.carry]);
     const c = move(p.pos, Math.sqrt(Math.random()) * r * .9, Math.random() * 2 * Math.PI);
     return { name: p.name, lat: c.lat, lng: c.lng, r: Math.round(r), carry: p.carry, old: now - p.pos.t > sec(25) };
   });
@@ -90,22 +109,28 @@ function tick(g, now) {
   if (active(g).length < 2 || now >= g.turns[g.turns.length - 1].end) return finish(g);
   const i = g.turns.findIndex(t => now < t.end), t = g.turns[i];
   if (i !== g.ti) {
-    g.ti = i; g.feathers = []; g.seen = []; g.pingAt = 0; g.nextPing = t.active + sec(g.cfg.ping); g.lastCall = null;
-    fixWardens(g, t);
-    for (const p of active(g)) { p.home = false; p.outside = 0; if (t.wardens.includes(p.id)) { p.carry = 0; p.guard++ } }
+    g.ti = i; g.feathers = []; g.pingAt = 0; g.nextPing = t.active + sec(g.cfg.ping);
+    fixWardens(g, t); t.crows = crowsLeft(g, t);
+    for (const p of active(g)) { p.home = false; p.outside = 0; p.still = null; if (t.wardens.includes(p.id)) { p.carry = 0; p.guard++ } }
   }
-  const c = callAt(t, now);
+  if (joins(g) && now >= t.active && !active(g).some(p => !t.wardens.includes(p.id))) { endTurnEarly(g, t, now); return tick(g, now) }
+  const z = zone(g, t, now), worth = rate(g, t);
   while (now >= g.nextPing) {
-    g.feathers = c && c.q === 'ceata' ? [] : snapshot(g, now);
-    g.fogged = !!(c && c.q === 'ceata'); g.pingAt = now; g.pingSeq++; g.nextPing += sec(g.cfg.ping);
+    g.feathers = snapshot(g, now); g.pingAt = now; g.pingSeq++; g.nextPing += sec(g.cfg.ping);
   }
-  if (c !== g.lastCall) {
-    g.lastCall = c;
-    g.seen = c && c.q === 'luna' ? active(g).filter(p => t.wardens.includes(p.id) && p.pos).map(p => ({ name: p.name, lat: p.pos.lat, lng: p.pos.lng })) : [];
-  }
+  const dt = g.lastTick && now > t.active ? Math.min(now - Math.max(g.lastTick, t.active), 5000) : 0; g.lastTick = now;
   for (const p of active(g)) {
     if (!p.pos || t.wardens.includes(p.id)) continue;
     if (p.home && near(p, g.cfg.nest, NEST_R)) { p.home = false; p.toast = 'Ești liberă. Zboară!' }
+    if (g.cfg.mode === 'fuga') {
+      if (!p.still || dist(p.pos, p.still) > Math.max(30, Math.min(p.pos.acc, 60))) p.still = { lat: p.pos.lat, lng: p.pos.lng, t: now };
+      p.safe = dist(p.pos, g.cfg.nest) <= NEST_R;
+      p.outside = !p.safe && dist(p.pos, g.cfg.center) > z.r + 25 ? p.outside || now : 0;
+      // Fără puncte la cuib, în afara câmpului, când ești prinsă sau când telefonul nu mai trimite poziția.
+      p.earning = !p.home && !p.outside && !p.safe && now - p.pos.t < 60000;
+      if (p.earning && dt > 0) { p.kept += dt; p.ms += dt * worth; while (p.ms >= sec(POINT_EVERY)) { p.ms -= sec(POINT_EVERY); p.score++ } }
+      continue;
+    }
     if (dist(p.pos, g.cfg.center) > g.cfg.radius + 25) {
       if (!p.outside) p.outside = now;
       else if (p.carry && now - p.outside > sec(20)) { p.carry--; p.outside = now; p.toast = 'Ești în afara câmpului: vântul ți-a luat un pai.' }
@@ -125,34 +150,36 @@ function act(g, p, a, now) {
   if (host && g.phase === 'end' && a.type === 'again') { g.players = active(g); g.players.forEach(reset); g.phase = 'lobby'; return }
   if (g.phase !== 'play') return;
   const t = g.turns[g.ti]; if (!t || t.wardens.includes(p.id)) return;
-  const c = callAt(t, now);
+  if (g.cfg.mode === 'fuga' && a.type !== 'caught') return;
   if (a.type === 'gather') {
-    if (p.home || p.carry >= 3 || (c && c.q === 'rafala') || now - p.lastGather < sec(4)) return;
+    if (p.home || p.carry >= 3 || now - p.lastGather < sec(4)) return;
     if (!near(p, g.cfg.stacks[p.target], STACK_R)) { p.toast = 'Ești prea departe de claie.'; return }
     p.carry++; p.lastGather = now; p.target = (p.target + 1 + rnd(g.cfg.stacks.length - 1)) % g.cfg.stacks.length;
   } else if (a.type === 'stash') {
     if (p.home || !p.carry) return;
     if (!near(p, g.cfg.nest, NEST_R)) { p.toast = 'Ești prea departe de cuib.'; return }
-    p.score += STASH[p.carry] * (c && c.q === 'luna' ? 2 : 1); p.stashed += p.carry; p.carry = 0;
+    p.score += STASH[p.carry]; p.stashed += p.carry; p.carry = 0;
   } else if (a.type === 'caught') {
     if (p.home || now < t.active) return;
     if (p.pos && dist(p.pos, g.cfg.nest) <= NEST_R) { p.toast = 'La cuib nu te poate prinde nimeni.'; return }
-    p.carry = 0; p.home = true; p.caught++;
-    for (const w of active(g)) if (t.wardens.includes(w.id)) { w.score += CATCH; w.catches++; w.toast = p.name + ' e prinsă: +' + CATCH }
+    p.carry = 0; p.caught++; p.home = !joins(g);
+    const last = joins(g) && t.crows > 1 && crowsLeft(g, t) === 1 ? 2 : 1; // ultima cioară valorează dublu
+    const pts = g.cfg.mode === 'fuga' ? CATCH_F : CATCH;
+    for (const w of active(g)) if (t.wardens.includes(w.id)) { const k = (t.first.includes(w.id) ? pts : 2) * last; w.score += k; w.catches++; w.toast = p.name + ' e prinsă: +' + k }
+    if (joins(g)) { t.wardens.push(p.id); g.feathers = g.feathers.filter(f => f.name !== p.name) }
   }
 }
 
 function view(g, p, now) {
   const v = { now, code: g.code, phase: g.phase, ack: p.lastAct, host: g.host === p.id, cfg: g.cfg, me: { id: p.id, name: p.name, score: p.score }, toast: p.toast,
-    players: active(g).map(q => ({ id: q.id, name: q.name, host: g.host === q.id, on: now - q.seen < 15000, ...(g.phase === 'end' ? { score: q.score, stashed: q.stashed, catches: q.catches, caught: q.caught } : {}) })) };
+    players: active(g).map(q => ({ id: q.id, name: q.name, host: g.host === q.id, on: now - q.seen < 15000, ...(g.phase === 'end' ? { score: q.score, stashed: q.stashed, catches: q.catches, caught: q.caught, kept: q.kept * K } : {}) })) };
   p.toast = '';
   if (g.phase === 'play') {
-    const t = g.turns[g.ti], w = t.wardens.includes(p.id), c = callAt(t, now);
+    const t = g.turns[g.ti], w = t.wardens.includes(p.id);
     v.turn = { i: g.ti, n: g.turns.length, active: t.active, end: t.end, wardens: active(g).filter(q => t.wardens.includes(q.id)).map(q => q.name) };
-    v.call = c ? { q: c.q, end: c.end } : null; v.pingSeq = g.pingSeq; v.nextPing = g.nextPing;
-    Object.assign(v.me, { warden: w, carry: p.carry, home: p.home, target: p.target, catches: p.catches, outside: !!p.outside, gps: !!p.pos });
-    if (w) Object.assign(v, { feathers: g.feathers, pingAt: g.pingAt, fogged: !!g.fogged, crowsOut: active(g).filter(q => !t.wardens.includes(q.id) && !q.home).length });
-    else v.seen = g.seen;
+    v.zone = zone(g, t, now); v.crows = crowsLeft(g, t); v.rate = rate(g, t); v.pingSeq = g.pingSeq; v.nextPing = g.nextPing;
+    Object.assign(v.me, { warden: w, carry: p.carry, home: p.home, target: p.target, catches: p.catches, outside: !!p.outside, gps: !!p.pos, kept: p.kept * K, level: stillLevel(p, now), safe: !!p.safe, earning: !!p.earning });
+    if (w) Object.assign(v, { feathers: g.feathers, pingAt: g.pingAt, crowsOut: active(g).filter(q => !t.wardens.includes(q.id) && !q.home).length });
   }
   return v;
 }
