@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ro"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#b93524">
+<title>Hoții de Fân</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="leaflet.css"><link rel="stylesheet" href="style.css">
+</head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="crow" viewBox="0 0 120 100"><path d="M8 62 32 44l4 20z" fill="#221417"/><ellipse cx="60" cy="54" rx="34" ry="28" fill="#221417"/><circle cx="82" cy="34" r="19" fill="#221417"/><path d="m98 28 20 8-20 7z" fill="#f6b93b"/><circle cx="87" cy="31" r="5.500" fill="#fff1d6"/><circle cx="89" cy="31" r="2.500" fill="#221417"/><path d="M40 48q14 24 34 8" fill="none" stroke="#17615f" stroke-width="6" stroke-linecap="round"/><path d="M52 80v14m-7 0h13M68 80v14m-7 0h13" stroke="#f6b93b" stroke-width="4" stroke-linecap="round"/><path d="m104 24 8 26M110 22l0 28M116 25l-7 25" stroke="#ffe08a" stroke-width="3" stroke-linecap="round"/></symbol>
+<symbol id="warden" viewBox="0 0 160 240"><path d="M80 130v106" stroke="#4a150e" stroke-width="12" stroke-linecap="round"/><path d="M12 112h136" stroke="#4a150e" stroke-width="10" stroke-linecap="round"/><path d="M34 98h92l-8 34 10 64H32l10-64z" fill="#17615f"/><path d="M34 98 14 104l4 22 24 4zM126 98l20 6-4 22-24 4z" fill="#124d4b"/><path d="M56 150h20v20H56z" fill="#f6b93b"/><path d="M92 116h16v16H92z" fill="#b93524"/><path d="m12 104-10 -6M12 112H0M12 120l-10 8M148 104l10-6M148 112h12M148 120l10 8M40 196l-4 16M60 196v18M100 196v18M120 196l4 16" stroke="#ffe08a" stroke-width="4" stroke-linecap="round"/><path d="M40 40h80v36q0 24-40 24T40 76z" fill="#d9773f"/><path d="M34 34h92v12H34z" fill="#f0975b"/><path d="M126 52h24" stroke="#4a150e" stroke-width="9" stroke-linecap="round"/><circle cx="64" cy="66" r="7" fill="#221417"/><circle cx="96" cy="66" r="7" fill="#221417"/><path d="M66 84q14-8 28 0" fill="none" stroke="#221417" stroke-width="4" stroke-linecap="round"/><path d="m60 34-8-22M74 34l-2-28M88 34l4-26M102 34l12-20" stroke="#ffe08a" stroke-width="5" stroke-linecap="round"/></symbol>
+</svg>
+
+<section id="home">
+<svg id="hero" viewBox="0 0 620 380" preserveAspectRatio="xMidYMax slice" role="img" aria-label="O sperietoare cu o oală de aramă pe post de cap păzește câmpul, iar ciorile fură paie"><circle cx="310" cy="236" r="158" fill="#f6b93b"/><path d="M0 286q150-46 320-14t300-18v126H0z" fill="#6d1f16"/><path d="M0 322q180-34 330-8t290-10v76H0z" fill="#e39a2d"/><use href="#warden" x="236" y="96" width="156" height="234"/><use href="#crow" x="146" y="60" width="96" height="80"/><use href="#crow" x="420" y="40" width="80" height="67"/><use href="#crow" x="420" y="240" width="96" height="80"/></svg>
+<div class="wrap">
+<div><h1>Hoții de Fân</h1><p>Joc de urmărire în parc, cu GPS, pentru 2 până la 12 prieteni.</p></div>
+<label>Numele tău<input id="name" maxlength="16" autocomplete="nickname"></label>
+<label>Codul jocului (doar dacă intri la cineva)<input id="codeIn" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+<p id="err" class="err" role="alert" hidden></p>
+<div class="two"><button id="bJoin">Intră în joc</button><button id="bNew" class="alt">Fă un joc nou</button></div>
+<p class="small">Telefonul îți va cere locația. O trimitem serverului vostru doar cât ține jocul și se șterge la final. În timpul jocului o văd ceilalți doar așa cum spun regulile de mai jos. Fundalul hărții vine de la OpenStreetMap, care vede ce zonă de hartă deschizi.</p>
+<h2>Cum se joacă</h2>
+<ol>
+<li>Ciorile merg la claia arătată pe hartă și țin apăsat ca să strângă un pai. Pot duce cel mult trei.</li>
+<li>La cuib le depozitează: un pai face 1 punct, două fac 3, trei fac 6. La cuib nu te poate prinde nimeni.</li>
+<li>Paznicul vede din când în când pe hartă penele ciorilor, adică locul unde erau atunci. Cu cât o cioară duce mai multe paie, cu atât urma e mai precisă.</li>
+<li>Dacă paznicul te atinge, confirmi pe telefonul tău, pierzi paiele și te întorci la cuib. Paznicul ia 3 puncte.</li>
+<li>Paznicul se schimbă la fiecare tură, până îi vine rândul fiecăruia.</li>
+<li>Vremea schimbă regulile: ceața ascunde penele, rafala oprește strânsul, iar luna plină dublează punctele de la cuib și arată unde era paznicul.</li>
+</ol>
+<p><b>Atenție.</b> Stați departe de drumuri, apă și curți private. Ridică ochii din telefon când alergi. Dacă cineva strigă stop, se oprește tot.</p>
+</div></section>
+
+<section id="game" hidden>
+<header id="top"><div><span id="tL"></span><b id="tT"></b></div><div class="r"><span>Puncte</span><b id="tP"></b></div></header>
+<div id="strip" aria-live="polite"></div>
+<div id="mapBox"><div id="map"></div><button id="bMe" class="mini">Eu</button></div>
+<div id="panel">
+  <div id="lobby">
+    <div class="card"><p>Codul jocului</p><div id="code" class="big"></div><button id="bShare" class="alt mini">Trimite linkul</button></div>
+    <div id="hostUI">
+      <p>Trage pe hartă clăile și cuibul. Mânerul ✥ mută tot câmpul. Pune-le doar în locuri unde se poate ajunge în siguranță.</p>
+      <div class="two"><label>Raza câmpului<select id="cR"><option value="100">100 m</option><option value="150">150 m</option><option value="200">200 m</option><option value="300">300 m</option><option value="500">500 m</option><option value="800">800 m</option></select></label>
+      <label>Clăi<select id="cN"><option>4</option><option selected>6</option><option>8</option></select></label>
+      <label>O tură<select id="cT"><option value="3">3 minute</option><option value="5">5 minute</option><option value="8">8 minute</option></select></label>
+      <label>Pene la fiecare<select id="cP"><option value="30">30 secunde</option><option value="60">1 minut</option><option value="120">2 minute</option><option value="180">3 minute</option></select></label></div>
+      <button id="bMix" class="alt mini">Mută tot aici și amestecă clăile</button>
+    </div>
+    <h2>Jucători</h2><div id="list"></div>
+    <p id="len"></p><button id="bStart">Începe jocul</button><p id="wait">Gazda pregătește câmpul. Ține ecranul deschis.</p>
+  </div>
+  <div id="play">
+    <div id="who"><svg aria-hidden="true"><use id="whoUse" href="#crow"/></svg><div><b id="role"></b><p id="goal"></p></div></div>
+    <button id="bAct" class="hold teal"><i></i><span id="actT"></span></button>
+    <button id="bCaught" class="hold cream"><i></i><span>Ține apăsat dacă te-a prins</span></button>
+  </div>
+  <div id="end"><h2 id="win"></h2><div id="score"></div><button id="bAgain">Încă o rundă</button><p id="wait2">Gazda poate porni încă o rundă.</p></div>
+  <div class="two foot"><button id="bSound" class="alt mini" aria-pressed="false">Sunet: oprit</button><button id="bLeave" class="alt mini">Ieși din joc</button></div>
+</div>
+</section>
+<div id="toast" role="status" hidden></div>
+<script src="leaflet.js"></script><script src="app.js"></script>
+</body></html>
